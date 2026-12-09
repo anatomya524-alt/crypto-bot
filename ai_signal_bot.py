@@ -14,11 +14,10 @@ CRYPTO_BOT_TOKEN = "696968:AAg5zDa0MEhauxupq3dxrobjabbS3O9odwf"
 PRICE_USDT = 2
 LIMIT = 40
 
-# Отключаем таймауты у ccxt, чтобы не зависал
-exchange = ccxt.bybit({'enableRateLimit': True, 'timeout': 3000})
+# ИСПОЛЬЗУЕМ KUCOIN (Она лояльна к хостингам)
+exchange = ccxt.kucoin({'enableRateLimit': True, 'timeout': 5000})
 SYMBOLS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT', 'ADA/USDT']
 
-# Очередь сигналов для проверки (без потоков)
 pending_signals = []
 
 def get_users_count():
@@ -38,7 +37,6 @@ def send_telegram_message(chat_id, text):
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
     try:
-        # Строгий таймаут 5 секунд
         requests.post(url, json=payload, timeout=5)
     except Exception as e:
         print(f"[-] Ошибка отправки: {e}")
@@ -67,10 +65,10 @@ def check_payments(user_id, chat_id):
     return False
 
 def check_updates(last_update_id):
-    """Эта функция должна работать ВСЕГДА, даже если биржа лежит"""
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates"
     try:
-        res = requests.get(url, params={"offset": last_update_id + 1, "timeout": 3}, timeout=5).json()
+        # Строгий опрос на 1 секунду, чтобы не задерживать цикл
+        res = requests.get(url, params={"offset": last_update_id + 1, "timeout": 1}, timeout=3).json()
         if res.get("ok"):
             for update in res.get("result", []):
                 last_update_id = update["update_id"]
@@ -89,31 +87,35 @@ def check_updates(last_update_id):
                     elif text == "/buy":
                         if not check_payments(user_id, chat_id):
                             pay_url = create_invoice(user_id)
-                        if pay_url: send_telegram_message(chat_id, f"💳 <b>Счет:</b>\n{pay_url}\n\nПосле оплаты нажми /check.")
-                    elif text == "/check":
+                            if pay_url: send_telegram_message(chat_id, f"💳 <b>Счет:</b>\n{pay_url}\n\nПосле оплаты нажми /check.")
+                                elif text == "/check":
                         if not check_payments(user_id, chat_id):
                             send_telegram_message(chat_id, "❌ Оплата не найдена.")
     except Exception as e:
-        pass # Молча пропускаем ошибки сети, чтобы не спамить в логи
+        pass 
     return last_update_id
 
 def main():
     print("[*] Бот запущен. Работаем!")
+    # УДАЛЯЕМ ВЕБХУК, ЕСЛИ ОН БЫЛ (ЭТО ВАЖНО ДЛЯ СТАРТА)
+    try:
+        requests.get(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/deleteWebhook")
+    except: pass
+
     last_update_id = 0
     last_prediction_time = 0
 
     while True:
         try:
-            # 1. СНАЧАЛА слушаем команды (/start, /buy)
+            # 1. СНАЧАЛА читаем команды
             last_update_id = check_updates(last_update_id)
             
             current_time = time.time()
             
-            # 2. Проверяем, не пора ли выдать результат по старым сигналам
+            # 2. Проверяем старые сигналы
             for sig in pending_signals[:]: 
                 if current_time >= sig["expire"]:
                     try:
-                        # Пытаемся получить цену с жестким таймаутом
                         ohlcv = exchange.fetch_ohlcv(sig["symbol"], '1m', limit=1)
                         current_price = ohlcv[-1][4]
                         
@@ -123,12 +125,10 @@ def main():
                             msg = f"❌ <b>Рынок пошел против нас.</b>\n{sig['symbol']} не оправдал прогноз."
                         
                         send_telegram_message(TELEGRAM_CHAT_ID, msg)
-                    except Exception as e:
-                        print(f"[-] Не смог проверить сигнал: {e}")
-                    
+                    except: pass
                     pending_signals.remove(sig)
             
-            # 3. Ищем новые сигналы раз в 2 минуты (5 сигналов за 10 минут)
+            # 3. Ищем новые сигналы раз в 2 минуты
             if current_time - last_prediction_time >= 120:
                 print("[*] Сканирую рынок...")
                 best_symbol = None
@@ -149,7 +149,7 @@ def main():
                             best_price = close_now
                             best_dir = "ВВЕРХ 📈" if close_now > close_prev else "ВНИЗ 📉"
                     except Exception as e:
-                        print(f"[-] Биржа не отвечает по {symbol}")
+                        print(f"[-] KuCoin не отвечает по {symbol}")
                         continue
                 
                 if best_symbol:
@@ -160,17 +160,16 @@ def main():
                     send_telegram_message(TELEGRAM_CHAT_ID, msg)
                     print(f"[!] Отправлен сигнал: {best_symbol} {best_dir}")
                     
-                    # Ставим в очередь на проверку через 5 минут
                     pending_signals.append({
                         "symbol": best_symbol,
                         "entry": best_price,
                         "direction": best_dir,
                         "expire": time.time() + 300
-})
+                    })
                         
                 last_prediction_time = current_time
                 
-            time.sleep(2) # Небольшая пауза, чтобы не грузить сервер
+            time.sleep(1) 
             
         except Exception as e:
             print(f"Критическая ошибка: {e}")
