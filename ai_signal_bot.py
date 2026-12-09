@@ -14,7 +14,6 @@ CRYPTO_BOT_TOKEN = "696968:AAg5zDa0MEhauxupq3dxrobjabbS3O9odwf"
 PRICE_USDT = 2
 LIMIT = 40
 
-# ИСПОЛЬЗУЕМ KUCOIN (Она лояльна к хостингам)
 exchange = ccxt.kucoin({'enableRateLimit': True, 'timeout': 5000})
 SYMBOLS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT', 'ADA/USDT']
 
@@ -37,9 +36,12 @@ def send_telegram_message(chat_id, text):
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
     try:
-        requests.post(url, json=payload, timeout=5)
+        r = requests.post(url, json=payload, timeout=5)
+        # ЕСЛИ ТЕЛЕГРАМ ВЕРНУЛ ОШИБКУ - ПИШЕМ ЕЕ В ЛОГИ
+        if r.status_code != 200:
+            print(f"[!] ОШИБКА ТЕЛЕГРАМ: {r.text}")
     except Exception as e:
-        print(f"[-] Ошибка отправки: {e}")
+        print(f"[-] Ошибка сети: {e}")
 
 def create_invoice(user_id, amount=PRICE_USDT):
     url = "https://pay.crypt.bot/api/createInvoice"
@@ -67,37 +69,39 @@ def check_payments(user_id, chat_id):
 def check_updates(last_update_id):
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates"
     try:
-        # Строгий опрос на 1 секунду, чтобы не задерживать цикл
         res = requests.get(url, params={"offset": last_update_id + 1, "timeout": 1}, timeout=3).json()
-        if res.get("ok"):
-            for update in res.get("result", []):
-                last_update_id = update["update_id"]
-                if "message" in update and "text" in update["message"]:
-                    text = update["message"]["text"].lower()
-                    user_id = update["message"]["from"]["id"]
-                    chat_id = update["message"]["chat"]["id"]
-                    
-                    if text == "/start":
-                        count = get_users_count()
-                        if count < LIMIT:
-                            increment_users_count()
-                            send_telegram_message(chat_id, f"👋 Привет! Ты в числе первых 40.\nДоступ <b>БЕСПЛАТНО</b>:\n{VIP_INVITE_LINK}")
-                        else:
-                            send_telegram_message(chat_id, f"👋 Привет! Места закончились.\nДоступ стоит {PRICE_USDT} USDT. Напиши /buy.")
-                    elif text == "/buy":
-                        if not check_payments(user_id, chat_id):
-                            pay_url = create_invoice(user_id)
-                            if pay_url: send_telegram_message(chat_id, f"💳 <b>Счет:</b>\n{pay_url}\n\nПосле оплаты нажми /check.")
-                    elif text == "/check":
-                        if not check_payments(user_id, chat_id):
-                            send_telegram_message(chat_id, "❌ Оплата не найдена.")
+        # ЕСЛИ ТЕЛЕГРАМ НЕ ОТДАЕТ СООБЩЕНИЯ - ПИШЕМ ОШИБКУ
+        if not res.get("ok"):
+            print(f"[!] ОШИБКА ЧТЕНИЯ СООБЩЕНИЙ: {res}")
+            return last_update_id
+
+        for update in res.get("result", []):
+            last_update_id = update["update_id"]
+            if "message" in update and "text" in update["message"]:
+                text = update["message"]["text"].lower()
+                user_id = update["message"]["from"]["id"]
+                chat_id = update["message"]["chat"]["id"]
+                
+                if text == "/start":
+                    count = get_users_count()
+                    if count < LIMIT:
+                        increment_users_count()
+                        send_telegram_message(chat_id, f"👋 Привет! Ты в числе первых 40.\nДоступ <b>БЕСПЛАТНО</b>:\n{VIP_INVITE_LINK}")
+                    else:
+                        send_telegram_message(chat_id, f"👋 Привет! Места закончились.\nДоступ стоит {PRICE_USDT} USDT. Напиши /buy.")
+                elif text == "/buy":
+                    if not check_payments(user_id, chat_id):
+                        pay_url = create_invoice(user_id)
+                    if pay_url: send_telegram_message(chat_id, f"💳 <b>Счет:</b>\n{pay_url}\n\nПосле оплаты нажми /check.")
+                elif text == "/check":
+                    if not check_payments(user_id, chat_id):
+                        send_telegram_message(chat_id, "❌ Оплата не найдена.")
     except Exception as e:
-        pass 
+        print(f"[-] Ошибка в check_updates: {e}")
     return last_update_id
 
 def main():
     print("[*] Бот запущен. Работаем!")
-    # УДАЛЯЕМ ВЕБХУК, ЕСЛИ ОН БЫЛ (ЭТО ВАЖНО ДЛЯ СТАРТА)
     try:
         requests.get(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/deleteWebhook")
     except: pass
@@ -107,12 +111,9 @@ def main():
 
     while True:
         try:
-            # 1. СНАЧАЛА читаем команды
             last_update_id = check_updates(last_update_id)
-            
             current_time = time.time()
             
-            # 2. Проверяем старые сигналы
             for sig in pending_signals[:]: 
                 if current_time >= sig["expire"]:
                     try:
@@ -123,12 +124,10 @@ def main():
                             msg = f"✅ <b>СИГНАЛ СРАБОТАЛ!</b>\n{sig['symbol']} {sig['direction']}!\nВход: {sig['entry']:.4f}\nСейчас: {current_price:.4f}\nПрофит взят! 💰"
                         else:
                             msg = f"❌ <b>Рынок пошел против нас.</b>\n{sig['symbol']} не оправдал прогноз."
-                        
                         send_telegram_message(TELEGRAM_CHAT_ID, msg)
                     except: pass
                     pending_signals.remove(sig)
             
-            # 3. Ищем новые сигналы раз в 2 минуты
             if current_time - last_prediction_time >= 120:
                 print("[*] Сканирую рынок...")
                 best_symbol = None
@@ -158,7 +157,7 @@ def main():
                            f"💵 Текущая цена: {best_price:.4f}")
                     
                     send_telegram_message(TELEGRAM_CHAT_ID, msg)
-                    print(f"[!] Отправлен сигнал: {best_symbol} {best_dir}")
+                    print(f"[!] Попытка отправки сигнала: {best_symbol} {best_dir}")
                     
                     pending_signals.append({
                         "symbol": best_symbol,
