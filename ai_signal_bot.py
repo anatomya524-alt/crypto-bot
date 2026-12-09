@@ -7,7 +7,7 @@ import os
 from datetime import datetime
 
 # --- ТВОИ ДАННЫЕ ---
-TELEGRAM_BOT_TOKEN = "9037564804:AAGvd7XxsJ-I95XHlZF6QXWLv1K1WhzEMbM"
+TELEGRAM_BOT_TOKEN = "9037564804:AAGvd7XxsJ-I95XHlZF6QXWlV1K1WhzEMbM"
 TELEGRAM_CHAT_ID = "-1005943986703"
 VIP_INVITE_LINK = "https://t.me/+l0fLrP0uG9kzODgy" # ВСТАВЬ ССЫЛКУ!
 CRYPTO_BOT_TOKEN = "696968:AAg5zDa0MEhauxupq3dxrobjabbS3O9odwf"
