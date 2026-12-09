@@ -115,6 +115,8 @@ def predict_movement(df):
 
 def main():
     print("[*] Бот запущен. Слежка за рынком...")
+    print("[*] Отправляю тест в канал...")
+    send_telegram_message(TELEGRAM_CHAT_ID, "ТЕСТ: Связь с каналом установлена.")
     last_update_id = 0
     last_prediction_time = 0
 
