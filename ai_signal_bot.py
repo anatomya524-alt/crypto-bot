@@ -15,7 +15,7 @@ PRICE_USDT = 2
 LIMIT = 40
 DB_FILE = "users.json"
 
-exchange = ccxt.binance({'enableRateLimit': True})
+exchange = ccxt.bybit({'enableRateLimit': True})
 SYMBOLS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT', 'ADA/USDT']
 
 def get_users_count():
@@ -108,6 +108,7 @@ def predict_movement(df):
 
 def main():
     print("[*] Швейцарские часы запущены. Бот в сети.")
+    send_telegram_message(TELEGRAM_CHAT_ID, "🚀 <b>ТЕСТ СВЯЗИ: Бот на сервере готов к работе.</b>")
     last_update_id = 0
     last_prediction_time = 0
 
