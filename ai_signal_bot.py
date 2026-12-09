@@ -4,12 +4,13 @@ import time
 import requests
 import json
 import os
+import threading
 from datetime import datetime
 
 # --- ТВОИ ДАННЫЕ ---
-TELEGRAM_BOT_TOKEN = "9037564804:AAGvd7XxsJ-I95XHlZF6QXWlV1K1WhzEMbM"
+TELEGRAM_BOT_TOKEN = "9037564804:AAGvd7XxsJ-I95XHlZF6QXWLv1K1WhzEMbM"
 TELEGRAM_CHAT_ID = "-1005943986703"
-VIP_INVITE_LINK = "https://t.me/+l0fLrP0uG9kzODgy" # ВСТАВЬ СВОЮ ССЫЛКУ!
+VIP_INVITE_LINK = "https://t.me/+l0fLrP0uG9kzODgy" # ВСТАВЬ ССЫЛКУ!
 CRYPTO_BOT_TOKEN = "696968:AAg5zDa0MEhauxupq3dxrobjabbS3O9odwf"
 PRICE_USDT = 2
 LIMIT = 40
@@ -33,14 +34,9 @@ def send_telegram_message(chat_id, text):
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
     try:
-        print(f"[*] Отправка в {chat_id}...")
-        r = requests.post(url, json=payload, timeout=5) # Жесткий таймаут
-        if r.status_code == 200:
-            print("[+] Успешно отправлено!")
-        else:
-            print(f"[!] Ошибка ТГ: {r.text}")
+        requests.post(url, json=payload, timeout=5)
     except Exception as e:
-        print(f"[-] Ошибка сети при отправке: {e}")
+        print(f"[-] Ошибка сети: {e}")
 
 def create_invoice(user_id, amount=PRICE_USDT):
     url = "https://pay.crypt.bot/api/createInvoice"
@@ -49,8 +45,7 @@ def create_invoice(user_id, amount=PRICE_USDT):
     try:
         res = requests.post(url, headers=headers, data=payload, timeout=5)
         if res.json().get("ok"): return res.json()['result']['pay_url']
-    except Exception as e:
-        print(f"[-] Ошибка CryptoBot: {e}")
+    except: pass
     return None
 
 def check_payments(user_id, chat_id):
@@ -92,23 +87,38 @@ def check_updates(last_update_id):
                         send_telegram_message(chat_id, "❌ Оплата не найдена.")
     except: pass
     return last_update_id
-def fetch_data(symbol):
-    try:
-        ohlcv = exchange.fetch_ohlcv(symbol, '1m', limit=30)
-        return pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
-    except: return None
 
-def predict_movement(df):
-    last_3 = df.tail(3)
-    closes = last_3['close'].values
-    volumes = last_3['volume'].values
-    if closes[2] > closes[1] > closes[0] and volumes[2] > volumes[1]: return "UP"
-    elif closes[2] < closes[1] < closes[0] and volumes[2] > volumes[1]: return "DOWN"
-    return None
+def fetch_price(symbol):
+    try:
+        ohlcv = exchange.fetch_ohlcv(symbol, '1m', limit=2)
+        return ohlcv[-1][4] # Закрытие последней свечи
+    except: return None
+# --- ФУНКЦИЯ ПРОВЕРКИ РЕЗУЛЬТАТА ЧЕРЕЗ 5 МИНУТ ---
+def check_result_in_5min(symbol, entry_price, direction):
+    time.sleep(300) # Ждем ровно 5 минут (300 секунд)
+    current_price = fetch_price(symbol)
+    
+    if current_price is None:
+        return
+        
+    if direction == "ВВЕРХ 📈":
+        if current_price > entry_price:
+            msg = f"✅ <b>СИГНАЛ СРАБОТАЛ!</b>\n{symbol} пошел ВВЕРХ!\nВход: {entry_price:.4f}\nСейчас: {current_price:.4f}\nПрофит взят! 💰"
+            send_telegram_message(TELEGRAM_CHAT_ID, msg)
+        else:
+            msg = f"❌ <b>Рынок пошел против нас.</b>\n{symbol} не оправдал прогноз.\nБывает, идем дальше."
+            send_telegram_message(TELEGRAM_CHAT_ID, msg)
+            
+    elif direction == "ВНИЗ 📉":
+        if current_price < entry_price:
+            msg = f"✅ <b>СИГНАЛ СРАБОТАЛ!</b>\n{symbol} пошел ВНИЗ!\nВход: {entry_price:.4f}\nСейчас: {current_price:.4f}\nПрофит взят! 💰"
+            send_telegram_message(TELEGRAM_CHAT_ID, msg)
+        else:
+            msg = f"❌ <b>Рынок пошел против нас.</b>\n{symbol} не оправдал прогноз.\nБывает, идем дальше."
+            send_telegram_message(TELEGRAM_CHAT_ID, msg)
 
 def main():
-    print("[*] Швейцарские часы запущены. Бот в сети.")
-    send_telegram_message(TELEGRAM_CHAT_ID, "🚀 <b>ТЕСТ СВЯЗИ: Бот на сервере готов к работе.</b>")
+    print("[*] Бот запущен. Режим: 5 сигналов за 10 минут.")
     last_update_id = 0
     last_prediction_time = 0
 
@@ -117,34 +127,47 @@ def main():
             last_update_id = check_updates(last_update_id)
             current_time = time.time()
             
+            # Интервал 120 секунд (ровно 5 сигналов за 10 минут)
             if current_time - last_prediction_time >= 120:
                 print("[*] Сканирую рынок...")
+                
+                # Выбираем одну самую активную монету для сигнала
+                best_symbol = None
+                best_change = 0
+                best_price = 0
+                
                 for symbol in SYMBOLS:
-                    df = fetch_data(symbol)
-                    if df is not None and len(df) >= 30:
-                        prediction = predict_movement(df)
-                        price = df['close'].iloc[-1]
+                    try:
+                        ohlcv = exchange.fetch_ohlcv(symbol, '1m', limit=5)
+                        df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
+                        close_now = df['close'].iloc[-1]
+                        close_prev = df['close'].iloc[-2]
+                        change = abs((close_now - close_prev) / close_prev) * 100
                         
-                        if prediction:
-                            direction = "ВВЕРХ 📈" if prediction == "UP" else "ВНИЗ 📉"
-                            emoji = "🟢" if prediction == "UP" else "🔴"
-                            target = price * 1.005 if prediction == "UP" else price * 0.995
-                            
-                            msg = (f"{emoji} <b>СИГНАЛ НА {symbol}</b>\n\n"
-                                   f"⏳ Тайминг: 5 минут\n"
-                                   f"📊 Направление: {direction}\n"
-                                   f"💵 Вход: {price:.4f}\n"
-                                   f"🎯 Цель: {target:.4f}\n"
-                                   f"🕒 {datetime.now().strftime('%H:%M')}")
-                            
-                            send_telegram_message(TELEGRAM_CHAT_ID, msg)
-                            print(f"[!] Найден сигнал: {symbol} {prediction}")
-                            time.sleep(2)
-                            
+                        if change > best_change:
+                            best_change = change
+                            best_symbol = symbol
+                            best_price = close_now
+                            best_dir = "ВВЕРХ 📈" if close_now > close_prev else "ВНИЗ 📉"
+                    except: pass
+                    time.sleep(0.5)
+                
+                if best_symbol:
+                    emoji = "🟢" if "ВВЕРХ" in best_dir else "🔴"
+                    msg = (f"{emoji} <b>СИГНАЛ: {best_symbol} через 5 минут пойдет {best_dir}</b>\n\n"
+                           f"💵 Текущая цена: {best_price:.4f}")
+                    
+                    send_telegram_message(TELEGRAM_CHAT_ID, msg)
+                    print(f"[!] Отправлен сигнал: {best_symbol} {best_dir}")
+                    
+                    # Запускаем таймер на проверку результата в фоне
+                    threading.Thread(target=check_result_in_5min, args=(best_symbol, best_price, best_dir)).start()
+                        
                 last_prediction_time = current_time
+                
             time.sleep(3)
         except Exception as e:
-            print(f"Ошибка в цикле: {e}")
+            print(f"Глобальная ошибка: {e}")
             time.sleep(10)
 
 if __name__ == "__main__":
