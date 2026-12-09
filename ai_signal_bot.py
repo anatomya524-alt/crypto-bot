@@ -13,7 +13,7 @@ TELEGRAM_CHAT_ID = "-1005943986703"
 VIP_INVITE_LINK = "https://t.me/+l0fLrP0uG9kzODgy" # ВСТАВЬ ССЫЛКУ!
 CRYPTO_BOT_TOKEN = "696968:AAg5zDa0MEhauxupq3dxrobjabbS3O9odwf"
 PRICE_USDT = 2
-LIMIT = 40
+LIMIT = 20
 
 exchange = ccxt.kucoin({'enableRateLimit': True, 'timeout': 5000})
 
