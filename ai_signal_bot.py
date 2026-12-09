@@ -88,7 +88,7 @@ def check_updates(last_update_id):
                         if not check_payments(user_id, chat_id):
                             pay_url = create_invoice(user_id)
                             if pay_url: send_telegram_message(chat_id, f"💳 <b>Счет:</b>\n{pay_url}\n\nПосле оплаты нажми /check.")
-                                elif text == "/check":
+                    elif text == "/check":
                         if not check_payments(user_id, chat_id):
                             send_telegram_message(chat_id, "❌ Оплата не найдена.")
     except Exception as e:
