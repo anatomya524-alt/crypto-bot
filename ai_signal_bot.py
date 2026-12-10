@@ -186,7 +186,7 @@ def main():
     last_update_id = 0
     last_prediction_time = 0
     last_symbol_update = 0
-while True:
+    while True:
         try:
             last_update_id = check_updates(last_update_id)
             current_time = time.time()
